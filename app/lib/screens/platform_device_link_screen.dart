@@ -229,7 +229,7 @@ class _PlatformDeviceLinkScreenState extends State<PlatformDeviceLinkScreen> {
                         ),
                         const SizedBox(height: 10),
                         const Text(
-                          'يتم التفعيل والتجديد عبر الملفات فقط. أنشئ ملف طلب .hreq وأرسله إلى إدارة Homi، ثم استورد ملف الترخيص .hlic الذي يصلك. لا يلزم اتصال التطبيق بالإنترنت لإتمام التفعيل.',
+                          'يمكنك استخدام رمز التفعيل المؤقت محليًا، أو إنشاء ملف طلب .hreq وإرساله إلى إدارة Homi ثم استيراد ملف الترخيص .hlic. لا يلزم اتصال بالإنترنت لإتمام أي من مساري التفعيل.',
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 18),
