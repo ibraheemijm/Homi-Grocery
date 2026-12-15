@@ -940,6 +940,19 @@ class PlatformDeviceLinkService implements PlatformDeviceLinkOperations {
               'full_until_subscription_end_then_read_export_until_grace_end') {
         throw const FormatException('سياسة مهلة الاشتراك المدفوع غير صالحة.');
       }
+    } else if (planKey == 'fixed_term') {
+      // ترخيص محلي محدد المدة: لا اشتراك متجدد ولا مهلة سماح ضمن هذه المرحلة.
+      // ينتهي الوصول الكامل في تاريخ ends_at ثم تبقى القراءة والتصدير.
+      if (endsAt == null ||
+          trialEndsAt != null ||
+          subscriptionEndsAt != null ||
+          offlineExpiresAt != endsAt ||
+          graceEndsAt != null ||
+          accessPolicy != 'full_until_license_end_then_read_export' ||
+          !endsAt.isAfter(issuedUtc) ||
+          !endsAt.isAfter(_clock().toUtc())) {
+        throw const FormatException('سياسة الترخيص المحدد المدة أو تاريخ انتهائه غير صالح.');
+      }
     } else if (planKey == 'lifetime') {
       if (endsAt != null ||
           trialEndsAt != null ||
