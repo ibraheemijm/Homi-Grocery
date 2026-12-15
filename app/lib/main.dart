@@ -453,7 +453,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? 'اشتراك دائم'
             : license.planKey == 'annual'
                 ? 'اشتراك سنوي'
-                : 'اشتراك شهري';
+                : license.planKey == 'fixed_term'
+                    ? 'ترخيص محدد المدة'
+                    : 'اشتراك شهري';
     final detail = isTrial
         ? (remainingDays == null
             ? status
