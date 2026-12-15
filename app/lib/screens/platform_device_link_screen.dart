@@ -27,6 +27,7 @@ class _PlatformDeviceLinkScreenState extends State<PlatformDeviceLinkScreen> {
   final _customerNameController = TextEditingController();
   final _customerPhoneController = TextEditingController();
   final _customerNotesController = TextEditingController();
+  final _activationCodeController = TextEditingController();
   String _requestedPlan = 'monthly';
 
   @override
@@ -34,6 +35,7 @@ class _PlatformDeviceLinkScreenState extends State<PlatformDeviceLinkScreen> {
     _customerNameController.dispose();
     _customerPhoneController.dispose();
     _customerNotesController.dispose();
+    _activationCodeController.dispose();
     super.dispose();
   }
 
@@ -141,6 +143,27 @@ class _PlatformDeviceLinkScreenState extends State<PlatformDeviceLinkScreen> {
     }
   }
 
+  Future<void> _activateWithCode() async {
+    setState(() {
+      _working = true;
+      _message = null;
+      _completed = false;
+    });
+    try {
+      await widget.service.activateWithCode(_activationCodeController.text);
+      if (!mounted) return;
+      setState(() {
+        _completed = true;
+        _message = 'تم تفعيل التطبيق محليًا بنجاح.';
+      });
+      widget.onLinked?.call();
+    } catch (error) {
+      if (mounted) setState(() => _message = _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Future<void> _callSupport() async {
     await launchUrl(
       Uri(scheme: 'tel', path: '+2490904697455'),
@@ -206,10 +229,33 @@ class _PlatformDeviceLinkScreenState extends State<PlatformDeviceLinkScreen> {
                         ),
                         const SizedBox(height: 10),
                         const Text(
-                          'يتم التفعيل والتجديد عبر الملفات فقط. أنشئ ملف طلب .hreq وأرسله إلى إدارة Homi، ثم استورد ملف الترخيص .hlic الذي يصلك. لا يلزم اتصال التطبيق بالإنترنت لإتمام التفعيل.',
+                          'يمكنك استخدام رمز التفعيل المؤقت محليًا، أو إنشاء ملف طلب .hreq وإرساله إلى إدارة Homi ثم استيراد ملف الترخيص .hlic. لا يلزم اتصال بالإنترنت لإتمام أي من مساري التفعيل.',
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 18),
+                        TextField(
+                          controller: _activationCodeController,
+                          obscureText: true,
+                          keyboardType: TextInputType.number,
+                          textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.center,
+                          maxLength: 4,
+                          decoration: const InputDecoration(
+                            labelText: 'رمز التفعيل المؤقت',
+                            hintText: 'أدخل رمز التفعيل',
+                            border: OutlineInputBorder(),
+                            counterText: '',
+                          ),
+                          onSubmitted: (_) => _working ? null : _activateWithCode(),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _working ? null : _activateWithCode,
+                          icon: const Icon(Icons.lock_open_rounded),
+                          label: const Text('تفعيل باستخدام الرمز'),
+                        ),
+                        const SizedBox(height: 18),
+                        const Divider(),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: _customerNameController,
                           textInputAction: TextInputAction.next,

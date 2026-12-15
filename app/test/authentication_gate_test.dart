@@ -62,6 +62,12 @@ class _GateTestDeviceLinkService implements PlatformDeviceLinkOperations {
       throw UnimplementedError();
 
   @override
+  Future<PlatformLinkedLicense> activateWithCode(String code) async {
+    if (license == null) throw UnimplementedError();
+    return license!;
+  }
+
+  @override
   Future<PlatformLinkedLicense?> readLinkedLicense() async => license;
 
   @override

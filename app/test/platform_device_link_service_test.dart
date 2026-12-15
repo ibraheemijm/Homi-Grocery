@@ -542,6 +542,41 @@ void main() {
   });
 
 
+  test('يفعّل الرمز المؤقت محليًا ويحفظه للجلسات التالية دون اتصال', () async {
+    final store = MemorySecretStore();
+    final identity = PlatformDeviceIdentity(store, platformOverride: () => 'linux');
+    final now = DateTime.utc(2026, 12, 15, 12);
+    final transport = QueueTransport([]);
+    final service = PlatformDeviceLinkService(
+      api: PlatformApiClient(
+        baseUri: Uri.parse('https://platform.example.test'),
+        transport: transport,
+      ),
+      deviceIdentity: identity,
+      store: store,
+      trustedPublicKeys: {},
+      clock: () => now,
+    );
+
+    await expectLater(
+      service.activateWithCode('0000'),
+      throwsA(isA<FormatException>()),
+    );
+    final activated = await service.activateWithCode('0998');
+    expect(activated.planKey, 'lifetime');
+    expect(activated.endsAt, isNull);
+    expect(activated.isLocalTrial, isFalse);
+    expect(transport.requests, isEmpty);
+
+    final restored = await service.readLinkedLicense();
+    expect(restored, isNotNull);
+    expect(restored!.licenseId, activated.licenseId);
+    expect(restored.deviceId, activated.deviceId);
+    expect(restored.planKey, 'lifetime');
+    expect(await service.refreshOfflineGrant(), isNotNull);
+    expect(transport.requests, isEmpty);
+  });
+
   test('لا يسجل التجربة المحلية عبر الإنترنت في وضع التفعيل بالملفات فقط', () async {
     final store = MemorySecretStore();
     final identity = PlatformDeviceIdentity(store, platformOverride: () => 'android');
