@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
@@ -153,4 +154,67 @@ void main() {
     expect(claims['offline_expires_at'], isNull);
     expect(claims['access_policy'], 'full_forever');
   });
+  test('ينشئ خزنة مشفرة ويفتحها دون كشف المفتاح الخاص', () async {
+    final directory = await Directory.systemTemp.createTemp('homi-issuer-test-');
+    final path = '${directory.path}/issuer-key.hkey';
+    const passphrase = 'Correct Horse Battery 42!';
+    try {
+      final created = await IssuerKeyVault.create(
+        path: path,
+        keyId: 'homi-license-test',
+        passphrase: passphrase,
+      );
+      expect(await File(path).exists(), isTrue);
+      expect(created.publicKeyDer, hasLength(44));
+      final rawFile = await File(path).readAsString();
+      expect(rawFile, contains('AES-256-GCM'));
+      expect(rawFile, isNot(contains(passphrase)));
+
+      final reopened = await IssuerKeyVault.open(
+        path: path,
+        passphrase: passphrase,
+      );
+      expect(reopened.keyId, created.keyId);
+      expect(reopened.publicKeyDer, created.publicKeyDer);
+      final signed = await Ed25519().sign(
+        utf8.encode('vault-roundtrip'),
+        keyPair: reopened.signingKeyPair,
+      );
+      final publicKey = SimplePublicKey(
+        reopened.publicKeyDer.sublist(12),
+        type: KeyPairType.ed25519,
+      );
+      expect(
+        await Ed25519().verify(
+          utf8.encode('vault-roundtrip'),
+          signature: Signature(signed.bytes, publicKey: publicKey),
+        ),
+        isTrue,
+      );
+    } finally {
+      await directory.delete(recursive: true);
+    }
+  });
+
+  test('يرفض فتح خزنة المفاتيح بعبارة مرور خاطئة', () async {
+    final directory = await Directory.systemTemp.createTemp('homi-issuer-test-');
+    final path = '${directory.path}/issuer-key.hkey';
+    try {
+      await IssuerKeyVault.create(
+        path: path,
+        keyId: 'homi-license-test',
+        passphrase: 'Correct Horse Battery 42!',
+      );
+      await expectLater(
+        IssuerKeyVault.open(
+          path: path,
+          passphrase: 'Incorrect Battery Password!',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    } finally {
+      await directory.delete(recursive: true);
+    }
+  });
+
 }
