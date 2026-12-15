@@ -365,6 +365,134 @@ void main() {
     expect(store.values['homi_platform_signed_license_v1'], contains(licenseId));
   });
 
+  test('يستورد ترخيصًا محدد المدة بتاريخ مخصص دون اشتراك متجدد', () async {
+    final store = MemorySecretStore();
+    final identity = PlatformDeviceIdentity(store, platformOverride: () => 'linux');
+    final identityData = await identity.loadOrCreate();
+    const licenseId = '223e4567-e89b-42d3-a456-426614174041';
+    const deviceId = '223e4567-e89b-42d3-a456-426614174042';
+    const keyId = 'homi-fixed-term-test';
+    final keyPair = await Ed25519().newKeyPair();
+    final signingPublicKey = await keyPair.extractPublicKey();
+    final publicDer = <int>[...spkiPrefix, ...signingPublicKey.bytes];
+    final issuedAt = DateTime.now().toUtc();
+    final startsAt = issuedAt.subtract(const Duration(minutes: 1));
+    final endsAt = issuedAt.add(const Duration(days: 47));
+    final payload = utf8.encode(jsonEncode({
+      'schema_version': 1,
+      'license_id': licenseId,
+      'organization_id': '223e4567-e89b-42d3-a456-426614174043',
+      'user_id': '223e4567-e89b-42d3-a456-426614174044',
+      'product_id': '223e4567-e89b-42d3-a456-426614174045',
+      'product_key': 'homi-grocery',
+      'origin_trial_id': null,
+      'subscription_id': null,
+      'trial_id': null,
+      'plan_key': 'fixed_term',
+      'starts_at': startsAt.toIso8601String(),
+      'issued_at': issuedAt.toIso8601String(),
+      'ends_at': endsAt.toIso8601String(),
+      'trial_ends_at': null,
+      'subscription_ends_at': null,
+      'offline_expires_at': endsAt.toIso8601String(),
+      'grace_ends_at': null,
+      'access_policy': 'full_until_license_end_then_read_export',
+      'device_fingerprints': [_fingerprint(identityData)],
+      'entitlement_version': 1,
+      'key_id': keyId,
+    }));
+    final signature = await Ed25519().sign(payload, keyPair: keyPair);
+    final service = PlatformDeviceLinkService(
+      api: PlatformApiClient(
+        baseUri: Uri.parse('https://platform.example.test'),
+        transport: QueueTransport([]),
+      ),
+      deviceIdentity: identity,
+      store: store,
+      trustedPublicKeys: {keyId: base64Encode(publicDer)},
+      apiUnavailableReason: 'يجب ألا يحتاج استيراد الترخيص إلى اتصال.',
+    );
+
+    final imported = await service.importLicenseFile(utf8.encode(jsonEncode({
+      'format': 'HOMI_LICENSE_FILE',
+      'format_version': 1,
+      'status': 'active',
+      'license_id': licenseId,
+      'device_id': deviceId,
+      'key_id': keyId,
+      'payload': base64Encode(payload),
+      'signature': base64Encode(signature.bytes),
+    })));
+
+    expect(imported.licenseId, licenseId);
+    expect(imported.planKey, 'fixed_term');
+    expect(imported.startsAt, startsAt);
+    expect(imported.endsAt, endsAt);
+    expect(imported.subscriptionEndsAt, isNull);
+    expect(imported.offlineExpiresAt, endsAt);
+    expect(imported.accessPolicy, 'full_until_license_end_then_read_export');
+  });
+
+  test('يرفض ترخيصًا محدد المدة انتهى قبل الاستيراد', () async {
+    final store = MemorySecretStore();
+    final identity = PlatformDeviceIdentity(store, platformOverride: () => 'windows');
+    final identityData = await identity.loadOrCreate();
+    const licenseId = '323e4567-e89b-42d3-a456-426614174041';
+    const deviceId = '323e4567-e89b-42d3-a456-426614174042';
+    const keyId = 'homi-expired-fixed-term-test';
+    final keyPair = await Ed25519().newKeyPair();
+    final signingPublicKey = await keyPair.extractPublicKey();
+    final publicDer = <int>[...spkiPrefix, ...signingPublicKey.bytes];
+    final issuedAt = DateTime.now().toUtc().subtract(const Duration(days: 3));
+    final startsAt = issuedAt.subtract(const Duration(days: 1));
+    final endsAt = issuedAt.add(const Duration(days: 1));
+    final payload = utf8.encode(jsonEncode({
+      'schema_version': 1,
+      'license_id': licenseId,
+      'organization_id': '323e4567-e89b-42d3-a456-426614174043',
+      'user_id': '323e4567-e89b-42d3-a456-426614174044',
+      'product_id': '323e4567-e89b-42d3-a456-426614174045',
+      'product_key': 'homi-grocery',
+      'plan_key': 'fixed_term',
+      'starts_at': startsAt.toIso8601String(),
+      'issued_at': issuedAt.toIso8601String(),
+      'ends_at': endsAt.toIso8601String(),
+      'trial_ends_at': null,
+      'subscription_ends_at': null,
+      'offline_expires_at': endsAt.toIso8601String(),
+      'grace_ends_at': null,
+      'access_policy': 'full_until_license_end_then_read_export',
+      'device_fingerprints': [_fingerprint(identityData)],
+      'entitlement_version': 1,
+      'key_id': keyId,
+    }));
+    final signature = await Ed25519().sign(payload, keyPair: keyPair);
+    final service = PlatformDeviceLinkService(
+      api: PlatformApiClient(
+        baseUri: Uri.parse('https://platform.example.test'),
+        transport: QueueTransport([]),
+      ),
+      deviceIdentity: identity,
+      store: store,
+      trustedPublicKeys: {keyId: base64Encode(publicDer)},
+    );
+
+    await expectLater(
+      service.importLicenseFile(utf8.encode(jsonEncode({
+        'format': 'HOMI_LICENSE_FILE',
+        'format_version': 1,
+        'status': 'active',
+        'license_id': licenseId,
+        'device_id': deviceId,
+        'key_id': keyId,
+        'payload': base64Encode(payload),
+        'signature': base64Encode(signature.bytes),
+      }))),
+      throwsA(isA<FormatException>()),
+    );
+    expect(store.values['homi_platform_signed_license_v1'], isNull);
+  });
+
   test('يرفض ملف ترخيص صحيح التوقيع لكنه لا يتضمن بصمة هذا الجهاز', () async {
     final store = MemorySecretStore();
     final identity = PlatformDeviceIdentity(store, platformOverride: () => 'android');
