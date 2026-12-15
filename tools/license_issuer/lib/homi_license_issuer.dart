@@ -303,7 +303,7 @@ class IssuerKeyVault {
         !RegExp(r'^[A-Za-z0-9._-]{1,64}
 class HomiLicenseIssuer {
   HomiLicenseIssuer({
-    required this.keyId,
+    required String keyId,
     required SimpleKeyPair signingKeyPair,
     DateTime Function()? clock,
   })  : _keyId = keyId,
