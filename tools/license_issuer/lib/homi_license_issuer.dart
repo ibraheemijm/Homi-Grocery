@@ -203,67 +203,46 @@ class IssuedHomiLicense {
       );
 }
 
-/// خزنة محلية تشفر بذرة Ed25519 باستخدام PBKDF2 وAES-256-GCM.
+/// خزنة مشفرة لمفتاح Ed25519 الخاص بأداة الإصدار.
 class IssuerKeyVault {
-  IssuerKeyVault._({
-    required this.keyId,
-    required this.signingKeyPair,
-    required this.publicKeyDer,
-  });
+  IssuerKeyVault._(this.keyId, this.signingKeyPair, this.publicKeyDer);
 
-  static const int _kdfIterations = 310000;
-  static const int _saltLength = 16;
-  static const int _nonceLength = 12;
-  static const String _aadPrefix = 'HOMI_ISSUER_KEY_V1:';
+  static const _iterations = 310000;
+  static const _aadPrefix = 'HOMI_ISSUER_KEY_V1:';
 
   final String keyId;
   final SimpleKeyPair signingKeyPair;
   final List<int> publicKeyDer;
 
-  /// ينشئ مفتاحًا جديدًا ويكتب الخزنة المشفرة في مسار يختاره المسؤول.
   static Future<IssuerKeyVault> create({
     required String path,
     required String keyId,
     required String passphrase,
   }) async {
-    _validateVaultInputs(path, keyId, passphrase);
+    _validate(path, keyId, passphrase);
     final file = File(path);
     if (await file.exists()) {
-      throw const FileSystemException('ملف الخزنة موجود بالفعل؛ لن تتم الكتابة فوقه.');
+      throw const FileSystemException('ملف الخزنة موجود بالفعل.');
     }
-
     final pair = await Ed25519().newKeyPair();
-    final privateData = await pair.extract();
-    final seed = privateData.bytes;
-    if (seed.length != 32) {
-      throw StateError('Ed25519 private seed must contain exactly 32 bytes.');
-    }
+    final seed = (await pair.extract()).bytes;
     final publicKey = await pair.extractPublicKey();
     final publicDer = <int>[..._spkiPrefix, ...publicKey.bytes];
-
-    final salt = _secureRandomBytes(_saltLength);
-    final nonce = _secureRandomBytes(_nonceLength);
-    final kdf = Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: _kdfIterations,
-      bits: 256,
-    );
-    final derivedKey = await kdf.deriveKey(
-      secretKey: SecretKey(utf8.encode(passphrase)),
-      nonce: salt,
-    );
+    final salt = _randomBytes(16);
+    final nonce = _randomBytes(12);
+    final derived = await _derive(passphrase, salt);
     final encrypted = await AesGcm.with256bits().encrypt(
       seed,
-      secretKey: derivedKey,
+      secretKey: derived,
       nonce: nonce,
       aad: utf8.encode('$_aadPrefix$keyId'),
     );
-    final record = <String, Object?>{
+    final record = {
       'format': 'HOMI_ISSUER_PRIVATE_KEY',
       'version': 1,
       'key_id': keyId,
       'kdf': 'PBKDF2-HMAC-SHA256',
-      'kdf_iterations': _kdfIterations,
+      'kdf_iterations': _iterations,
       'cipher': 'AES-256-GCM',
       'salt': base64Encode(salt),
       'nonce': base64Encode(nonce),
@@ -271,36 +250,96 @@ class IssuerKeyVault {
       'mac': base64Encode(encrypted.mac.bytes),
       'public_key_der': base64Encode(publicDer),
     };
-    await _writeNewFileAtomically(file, utf8.encode(jsonEncode(record)));
-    return IssuerKeyVault._(
-      keyId: keyId,
-      signingKeyPair: pair,
-      publicKeyDer: List<int>.unmodifiable(publicDer),
-    );
+    await file.parent.create(recursive: true);
+    final temp = File('${file.path}.tmp-${_randomBytes(8).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}');
+    try {
+      await temp.writeAsString(jsonEncode(record), flush: true);
+      await temp.rename(file.path);
+    } on Object {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
+    return IssuerKeyVault._(keyId, pair, List.unmodifiable(publicDer));
   }
 
-  /// يفتح الخزنة بعد اشتقاق المفتاح وفك AES-GCM والتحقق من تطابق المفتاح العام.
   static Future<IssuerKeyVault> open({
     required String path,
     required String passphrase,
   }) async {
     if (passphrase.length < 12) {
-      throw const FormatException('عبارة مرور الخزنة يجب أن تتكون من 12 محرفًا على الأقل.');
+      throw const FormatException('عبارة المرور يجب أن تتكون من 12 محرفًا على الأقل.');
     }
-    final file = File(path);
-    final bytes = await file.readAsBytes();
+    final bytes = await File(path).readAsBytes();
     if (bytes.isEmpty || bytes.length > 64 * 1024) {
-      throw const FormatException('حجم ملف خزنة المفاتيح غير صالح.');
+      throw const FormatException('حجم ملف الخزنة غير صالح.');
     }
     final record = _decodeJson(bytes, 'ملف خزنة المفاتيح غير صالح.');
-    final keyId = record['key_id'];
+    final id = record['key_id'];
     if (record['format'] != 'HOMI_ISSUER_PRIVATE_KEY' ||
         record['version'] != 1 ||
         record['kdf'] != 'PBKDF2-HMAC-SHA256' ||
-        record['kdf_iterations'] != _kdfIterations ||
+        record['kdf_iterations'] != _iterations ||
         record['cipher'] != 'AES-256-GCM' ||
-        keyId is! String ||
-        !RegExp(r'^[A-Za-z0-9._-]{1,64}
+        id is! String ||
+        !RegExp(r'^[A-Za-z0-9._-]{1,64}$').hasMatch(id)) {
+      throw const FormatException('إعدادات خزنة المفاتيح غير مدعومة.');
+    }
+    final salt = _decodeStored(record['salt']);
+    final nonce = _decodeStored(record['nonce']);
+    final cipherText = _decodeStored(record['ciphertext']);
+    final mac = _decodeStored(record['mac']);
+    final expectedPublic = _decodeStored(record['public_key_der']);
+    if (salt.length != 16 || nonce.length != 12 || cipherText.length != 32 ||
+        mac.length != 16 || expectedPublic.length != 44 ||
+        !_sameBytes(expectedPublic.sublist(0, 12), _spkiPrefix)) {
+      throw const FormatException('بيانات خزنة المفاتيح غير مكتملة.');
+    }
+    final derived = await _derive(passphrase, salt);
+    late final List<int> seed;
+    try {
+      seed = await AesGcm.with256bits().decrypt(
+        SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
+        secretKey: derived,
+        aad: utf8.encode('$_aadPrefix$id'),
+      );
+    } on Object {
+      throw const FormatException('عبارة المرور غير صحيحة أو ملف الخزنة معدل.');
+    }
+    if (seed.length != 32) throw const FormatException('بذرة المفتاح الخاص غير صالحة.');
+    final pair = await Ed25519().newKeyPairFromSeed(seed);
+    final publicKey = await pair.extractPublicKey();
+    final actualPublic = <int>[..._spkiPrefix, ...publicKey.bytes];
+    if (!_sameBytes(actualPublic, expectedPublic)) {
+      throw const FormatException('المفتاح العام لا يطابق المفتاح الخاص.');
+    }
+    return IssuerKeyVault._(id, pair, List.unmodifiable(actualPublic));
+  }
+
+  static Future<SecretKey> _derive(String passphrase, List<int> salt) =>
+      Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: _iterations, bits: 256)
+          .deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
+
+  static void _validate(String path, String id, String passphrase) {
+    if (path.trim().isEmpty ||
+        !RegExp(r'^[A-Za-z0-9._-]{1,64}$').hasMatch(id) ||
+        passphrase.length < 12) {
+      throw const FormatException('أدخل مسارًا صالحًا ومعرّف مفتاح وعبارة مرور لا تقل عن 12 محرفًا.');
+    }
+  }
+
+  static List<int> _randomBytes(int length) {
+    final random = Random.secure();
+    return List.generate(length, (_) => random.nextInt(256));
+  }
+
+  static List<int> _decodeStored(Object? value) {
+    if (value is! String) throw const FormatException('حقل خزنة المفاتيح مفقود.');
+    final bytes = base64Decode(value);
+    if (base64Encode(bytes) != value) throw const FormatException('ترميز خزنة المفاتيح غير صالح.');
+    return bytes;
+  }
+}
+
 class HomiLicenseIssuer {
   HomiLicenseIssuer({
     required String keyId,
