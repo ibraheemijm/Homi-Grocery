@@ -26,6 +26,12 @@ jobs:
         with:
           flutter-version: '3.44.9'
           cache: true
+      - name: Test offline license issuer core
+        working-directory: tools/license_issuer
+        run: |
+          dart pub get
+          dart analyze
+          dart test
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze
