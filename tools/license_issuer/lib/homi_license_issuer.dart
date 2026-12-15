@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
@@ -353,12 +354,8 @@ List<int> _decodeBase64Url(String value) {
 }
 
 String _createUuid() {
-  final bytes = List<int>.generate(16, (_) => 0);
-  final random = List<int>.generate(16, (_) => DateTime.now().microsecond & 0xff);
-  for (var index = 0; index < bytes.length; index++) {
-    bytes[index] = random[index] ^ (index * 37 & 0xff);
-  }
-  // يُستبدل مصدر العشوائية بمصدر تشفيري آمن قبل اعتماد أداة الإصدار.
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   final hex = bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
