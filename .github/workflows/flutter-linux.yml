@@ -3,7 +3,7 @@ name: Flutter Linux checks
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/windows-ota-foundation, feature/device-link-onboarding, feature/manual-activation-no-account]
+    branches: [main, feature/windows-ota-foundation, feature/device-link-onboarding, feature/manual-activation-no-account, feature/offline-license-issuer]
   pull_request:
     branches: [main, feature/flutter-foundation, feature/windows-ota-foundation, feature/device-link-onboarding]
 
