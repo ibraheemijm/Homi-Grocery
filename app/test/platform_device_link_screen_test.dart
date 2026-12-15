@@ -6,6 +6,8 @@ import 'package:homi_grocery/screens/platform_device_link_screen.dart';
 class FakeDeviceLinkOperations implements PlatformDeviceLinkOperations {
   var requestCalls = 0;
   var importCalls = 0;
+  var activationCodeCalls = 0;
+  String? receivedActivationCode;
 
   @override
   Future<PlatformActivationRequest> requestActivation({
@@ -60,6 +62,29 @@ class FakeDeviceLinkOperations implements PlatformDeviceLinkOperations {
   }
 
   @override
+  Future<PlatformLinkedLicense> activateWithCode(String code) async {
+    activationCodeCalls++;
+    receivedActivationCode = code;
+    return PlatformLinkedLicense(
+      licenseId: '00000000-0000-4000-8000-000000000998',
+      deviceId: '123e4567-e89b-42d3-a456-426614174011',
+      keyId: 'temporary-local-code',
+      startsAt: DateTime.utc(2026, 12, 15),
+      endsAt: null,
+      trialEndsAt: null,
+      subscriptionEndsAt: null,
+      offlineExpiresAt: null,
+      graceEndsAt: null,
+      accessPolicy: 'temporary_local_code_full_access',
+      planKey: 'lifetime',
+      entitlementVersion: 1,
+      signedPayload: const [],
+      signature: const [],
+      publicKeyDer: const [],
+    );
+  }
+
+  @override
   Future<PlatformLinkedLicense?> readLinkedLicense() async => null;
 
   @override
@@ -79,7 +104,9 @@ void main() {
       home: PlatformDeviceLinkScreen(service: service),
     ));
 
-    expect(find.byType(TextField), findsNWidgets(3));
+    expect(find.byType(TextField), findsNWidgets(4));
+    expect(find.text('رمز التفعيل المؤقت'), findsOneWidget);
+    expect(find.text('تفعيل باستخدام الرمز'), findsOneWidget);
     expect(find.text('اسم العميل أو المتجر'), findsOneWidget);
     expect(find.text('رقم الهاتف الدولي'), findsOneWidget);
     expect(find.text('إنشاء ومشاركة ملف الطلب (.hreq)'), findsOneWidget);
@@ -89,5 +116,12 @@ void main() {
     expect(find.textContaining('إثبات ملكية الجهاز'), findsNothing);
     expect(find.text('+249 090 469 7455'), findsOneWidget);
     expect(service.requestCalls, 0);
+
+    await tester.enterText(find.byType(TextField).first, '0998');
+    await tester.tap(find.text('تفعيل باستخدام الرمز'));
+    await tester.pumpAndSettle();
+    expect(service.activationCodeCalls, 1);
+    expect(service.receivedActivationCode, '0998');
+    expect(find.text('تم تفعيل التطبيق محليًا بنجاح.'), findsOneWidget);
   });
 }
