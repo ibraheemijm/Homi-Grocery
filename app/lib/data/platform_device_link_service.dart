@@ -106,6 +106,7 @@ abstract interface class PlatformDeviceLinkOperations {
   Future<PlatformActivationRequest?> readPendingActivationRequest();
   Future<PlatformDeviceLinkStatus> completePendingActivation();
   Future<PlatformLinkedLicense> importLicenseFile(List<int> fileBytes);
+  Future<PlatformLinkedLicense> activateWithCode(String code);
   Future<PlatformLinkedLicense?> readLinkedLicense();
   Future<PlatformLinkedLicense?> startLocalTrial();
   Future<PlatformLinkedLicense?> refreshOfflineGrant();
@@ -148,6 +149,11 @@ class UnavailablePlatformDeviceLinkService
 
   @override
   Future<PlatformLinkedLicense> importLicenseFile(List<int> fileBytes) async {
+    throw PlatformApiConfigurationException(reason);
+  }
+
+  @override
+  Future<PlatformLinkedLicense> activateWithCode(String code) async {
     throw PlatformApiConfigurationException(reason);
   }
 
@@ -196,6 +202,8 @@ class PlatformDeviceLinkService implements PlatformDeviceLinkOperations {
   static const _licenseKey = 'homi_platform_signed_license_v1';
   static const _offlineGrantKey = 'homi_platform_signed_offline_grant_v1';
   static const _localTrialKey = 'homi_platform_local_trial_v1';
+  static const _localCodeActivationKey = 'homi_local_code_activation_v1';
+  static const _temporaryActivationCode = '0998';
   static const _trustedKeysEnvironmentBase64 =
       String.fromEnvironment('HOMI_LICENSE_TRUSTED_PUBLIC_KEYS_B64');
   static const _appVersion =
@@ -553,6 +561,7 @@ class PlatformDeviceLinkService implements PlatformDeviceLinkOperations {
     );
 
     // لا نغيّر الترخيص الحالي أو طلب التفعيل إلا بعد نجاح جميع عمليات التحقق.
+    await _store.write(_localCodeActivationKey, '');
     await _store.write(_offlineGrantKey, '');
     await _store.write(_licenseKey, jsonEncode({
       'license_id': verified.licenseId,
@@ -655,8 +664,65 @@ class PlatformDeviceLinkService implements PlatformDeviceLinkOperations {
     );
   }
 
+  Future<PlatformLinkedLicense?> _readLocalCodeActivation() async {
+    final stored = await _store.read(_localCodeActivationKey);
+    if (stored == null || stored.isEmpty) return null;
+    final decoded = jsonDecode(stored);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['version'] != 1 ||
+        decoded['license_id'] != '00000000-0000-4000-8000-000000000998' ||
+        decoded['device_id'] is! String ||
+        decoded['activated_at'] is! String) {
+      throw const FormatException('سجل التفعيل المحلي المؤقت تالف.');
+    }
+    final identity = await _deviceIdentity.loadOrCreate();
+    if (decoded['device_id'] != identity.deviceKey) {
+      throw const FormatException('رمز التفعيل المحلي مرتبط بجهاز آخر.');
+    }
+    final activatedAt = DateTime.tryParse(decoded['activated_at'] as String);
+    if (activatedAt == null) {
+      throw const FormatException('تاريخ التفعيل المحلي غير صالح.');
+    }
+    return PlatformLinkedLicense(
+      licenseId: decoded['license_id'] as String,
+      deviceId: identity.deviceKey,
+      keyId: 'temporary-local-code',
+      startsAt: activatedAt.toUtc(),
+      endsAt: null,
+      trialEndsAt: null,
+      subscriptionEndsAt: null,
+      offlineExpiresAt: null,
+      graceEndsAt: null,
+      accessPolicy: 'temporary_local_code_full_access',
+      planKey: 'lifetime',
+      entitlementVersion: 1,
+      signedPayload: const [],
+      signature: const [],
+      publicKeyDer: identity.publicKeyDer,
+      isLocalTrial: false,
+    );
+  }
+
+  @override
+  Future<PlatformLinkedLicense> activateWithCode(String code) async {
+    if (code.trim() != _temporaryActivationCode) {
+      throw const FormatException('رمز التفعيل غير صحيح.');
+    }
+    final identity = await _deviceIdentity.loadOrCreate();
+    final activatedAt = _clock().toUtc();
+    await _store.write(_localCodeActivationKey, jsonEncode({
+      'version': 1,
+      'license_id': '00000000-0000-4000-8000-000000000998',
+      'device_id': identity.deviceKey,
+      'activated_at': activatedAt.toIso8601String(),
+    }));
+    return (await _readLocalCodeActivation())!;
+  }
+
   @override
   Future<PlatformLinkedLicense?> readLinkedLicense() async {
+    final localCodeLicense = await _readLocalCodeActivation();
+    if (localCodeLicense != null) return localCodeLicense;
     final stored = await _store.read(_licenseKey);
     if (stored == null || stored.isEmpty) {
       final trial = await _store.read(_localTrialKey);
