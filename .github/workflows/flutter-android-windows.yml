@@ -3,9 +3,9 @@ name: Flutter Windows checks
 on:
   workflow_dispatch:
   push:
-    branches: [feature/windows-ota-foundation, feature/device-link-onboarding, feature/manual-activation-no-account]
+    branches: [feature/windows-ota-foundation, feature/device-link-onboarding, feature/manual-activation-no-account, fix/local-activation-code-0998]
   pull_request:
-    branches: [main, feature/flutter-foundation, feature/windows-ota-foundation, feature/device-link-onboarding]
+    branches: [main, feature/flutter-foundation, feature/windows-ota-foundation, feature/device-link-onboarding, fix/local-activation-code-0998]
 
 concurrency:
   group: flutter-windows-${{ github.workflow }}-${{ github.ref }}
