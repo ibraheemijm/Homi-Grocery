@@ -86,8 +86,8 @@ Future<Map<String, Object?>> signedKeyset({
   final payload = utf8.encode(jsonEncode({
     'schema_version': 1,
     'keyset_version': 1,
-    'issued_at': '2026-11-10T12:00:00.000Z',
-    'expires_at': '2026-12-10T12:00:00.000Z',
+    'issued_at': '2026-12-15T12:00:00.000Z',
+    'expires_at': '2026-12-30T12:00:00.000Z',
     'keys': [{
       'key_id': keyId,
       'purpose': 'update_manifest',
@@ -268,7 +268,7 @@ void main() {
       'size_bytes': 123456,
       'sha256': 'a' * 64,
       'release_notes': 'Security fixes',
-      'published_at': '2026-11-10T12:00:00.000Z',
+      'published_at': '2026-12-15T12:00:00.000Z',
       'download_url': '/api/v1/updates/$publicationId/download',
       'key_id': keyId,
     };
@@ -337,7 +337,7 @@ void main() {
       'size_bytes': 123456,
       'sha256': 'a' * 64,
       'release_notes': null,
-      'published_at': '2026-11-10T12:00:00.000Z',
+      'published_at': '2026-12-15T12:00:00.000Z',
       'download_url': '/api/v1/updates/publication-1/download',
       'key_id': 'ota-test-key',
     }));
