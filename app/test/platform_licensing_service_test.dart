@@ -57,8 +57,8 @@ Future<Map<String, Object?>> signedKeyset({
   final payload = utf8.encode(jsonEncode({
     'schema_version': 1,
     'keyset_version': 1,
-    'issued_at': '2026-11-10T12:00:00.000Z',
-    'expires_at': '2026-12-10T12:00:00.000Z',
+    'issued_at': '2026-12-15T12:00:00.000Z',
+    'expires_at': '2026-12-30T12:00:00.000Z',
     'keys': [{
       'key_id': keyId,
       'purpose': 'offline_license_grant',
